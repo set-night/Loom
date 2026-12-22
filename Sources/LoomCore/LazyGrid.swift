@@ -116,11 +116,16 @@ struct GridAnchor {
 extension Element {
     func captureGridAnchor(editing: Bool) {
         let s = lazyState
-        guard s.gridAnchor == nil, offsetsValid, s.rowsPlaced, rowCount > 0,
+        guard offsetsValid, s.rowsPlaced, rowCount > 0,
               s.rowOffsets.count == rowCount, s.rowHeights.count == rowCount,
               let grid = layoutParent, let (scroll, y, _) = LayoutEngine.contentTop(grid),
               !scroll.sticksToBottom else { return }
         let offset = scroll.scrollOffset.y
+        if let anchor = s.gridAnchor {
+            guard anchor.offset != offset, s.reflowFrom == Int.max, s.placeFrom == Int.max,
+                  !children.contains(where: { $0.subtreeNeedsLayout }) else { return }
+            s.gridAnchor = nil
+        }
         let top = offset - y - grid.storedStyle.padding.top
         guard offset > 0.5, offset <= scroll.maxScrollOffset, top >= 0, top < totalHeight else { return }
         var anchor = GridAnchor(scrollID: ObjectIdentifier(scroll), offset: offset)
