@@ -1829,6 +1829,8 @@ public final class LayoutEngine {
                     c.reflowFrom = Int.max
                     c.reflowThrough = -1
                     c.totalHeight = n > 0 ? y : base
+                } else if !single {
+                    c.offsetsValid = false
                 }
             } else if c.kind.isTransparent {
                 for cc in c.children { visit(cc) }
