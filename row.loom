@@ -1,0 +1,15 @@
+VStack(spacing: 8) {
+    ZStack(alignment: .topLeading) {
+        HStack(spacing: 12) {
+            Text("Saved Messages").font(size: 15).weight(.medium).hoverTint(.accent)
+            Spacer()
+            Button {
+                Text("Open").font(size: 14).weight(.medium).color(.accent).hoverTint(.accentText).pressTint(.accentText)
+            }.frame(width: 72, height: 32).cornerRadius(10).hoverColor(.accent).pressColor(.blue).id("open").onTap {}
+        }.padding(h: 12, v: 10).fillWidth().background(.card).cornerRadius(12).hoverColor(.highlight).id("row").onTap {}
+        ZStack { Text("3").font(size: 12).weight(.medium).color(.accentText) }.frame(width: 20, height: 20).background(.accent).cornerRadius(10).offset(x: 202, y: 16)
+    }.fillWidth()
+    Button {
+        Text("Choose recipients").font(size: 15).weight(.medium).color(.accent).hoverTint(.text).pressTint(.accentText)
+    }.fillWidth().frame(height: 44).background(.card).cornerRadius(12).hoverColor(.highlight).pressColor(.accent).id("choose").onTap {}
+}.padding(12).fillWidth().fillHeight().background(.background)
