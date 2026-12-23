@@ -1,0 +1,56 @@
+import text
+state address = "EQAB0123456789abcdef0123456789ABCDEF0123456789XY"
+func addressGroups(addr) = map(range(0, ceil(count(addr) / 4)), i => substring(addr, i * 4, (i + 1) * 4))
+func ringText(groups) = count(groups) == 0 ? "" : "· " + upper(join(groups, " ")) + " "
+let ringBox = ["width": 332.0, "height": 344.0]
+func ringFontSize() = max(8, min(11, ringBox.width / 31)) * 1.2
+let ringSpeed = 18.0
+let ringRect = [24.0, 14.0, 284.0, 316.0]
+let ringRadius = 34.0
+
+func ringFont(size) = ["size": size, "weight": "semibold", "monospaced": true]
+
+func ringHalf() {
+    let h = ringRect[2] - 2 * ringRadius
+    let v = ringRect[3] - 2 * ringRadius
+    return h + v + 3.141592653589793 * ringRadius
+}
+
+func ringLayout(ringString) {
+    let clusters = text.clusters(ringString, ringFont(ringFontSize()))
+    let n = max(1, count(clusters))
+    let width = count(clusters) == 0 ? 0 : max(map(clusters, c => c.x + c.width))
+    let half = ringHalf()
+    let scale = width > half ? half / width * 0.99 : 1
+    let tracking = max(0, (half - width * scale) / n)
+    let first = count(clusters) == 0 ? 0 : clusters[0].x + clusters[0].width / 2
+    return [
+        "size": ringFontSize() * scale,
+        "width": width * scale,
+        "tracking": tracking,
+        "offset": (ringRect[2] - 2 * ringRadius) / 2 - first * scale - tracking / 2
+    ]
+}
+
+component ReceiveAddressRing(ring, g, moving, rect = [24, 14, 284, 316], radius = 34, speed = 18, anchor = "", width = 332, lineLimit = 0, id = "") {
+    ZStack(alignment: .topLeading) {
+        if ring != "" {
+            Text(ring)
+                .font(size: g.size, weight: "semibold")
+                .monospaced()
+                .color("#0052b3@0.48")
+                .lineLimit(lineLimit)
+                .frame(width: width, height: 344)
+                .accessibility(role: "none")
+                .alongPath(rect: rect, radius: radius, offset: g.offset, anchor: anchor, repeat: 2, tracking: g.tracking, inset: g.inset, speed: moving ? speed : 0)
+                .id(id)
+        }
+    }.frame(width: 332, height: 344)
+}
+VStack(spacing: 8) {
+    let groups = addressGroups(address)
+    let ringString = ringText(groups)
+    let ring = ringLayout(ringString)
+    ReceiveAddressRing(ring: ringString, g: ring, moving: false, rect: ringRect, radius: ringRadius, speed: ringSpeed,
+                       anchor: "center", width: max(ringBox.width, ceil(ring.width) + 2), lineLimit: 1, id: "addressRingText")
+}.fillWidth().fillHeight()
