@@ -110,7 +110,7 @@ extension Element {
 struct GridAnchor {
     let scrollID: ObjectIdentifier
     let offset: CGFloat
-    var candidates: [(row: Element?, index: Int, y: CGFloat)] = []
+    var candidates: [(row: Element?, key: Value?, index: Int, y: CGFloat)] = []
 }
 
 extension Element {
@@ -138,7 +138,7 @@ extension Element {
             if height > 0.5, s.rowOffsets[i] + height > top + 0.5, !gridSectionStart(i).header {
                 let row = s.lazyRows?[i]
                 if row != nil || !editing {
-                    anchor.candidates.append((row, i, s.rowOffsets[i] - top))
+                    anchor.candidates.append((row, row?.key, i, s.rowOffsets[i] - top))
                     if !editing { break }
                 }
             }
@@ -160,7 +160,7 @@ extension Element {
         var screenY = first.y
         for candidate in anchor.candidates {
             let i = candidate.row?.locals.last?.asInt ?? candidate.index
-            guard s.rowOffsets.indices.contains(i), candidate.row == nil || s.lazyRows?[i] === candidate.row else { continue }
+            guard s.rowOffsets.indices.contains(i), candidate.row == nil || (s.lazyRows?[i] === candidate.row && candidate.row?.key == candidate.key) else { continue }
             index = i
             screenY = candidate.y
             break

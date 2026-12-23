@@ -753,6 +753,36 @@ final class LazyGridLayoutTests: XCTestCase {
         XCTAssertEqual(scroll.scrollOffset.y, 951)
     }
 
+    func testPaintOnlyPatchDoesNotFollowARecycledGridCell() throws {
+        let (rt, engine) = try runtime("""
+        state items = []
+        ScrollView {
+            LazyGrid(columns: 4, spacing: 8, rowSpacing: 12) {
+                for item in items key item.id {
+                    Rect().frame(height: item.h).background(item.head ? "#DD7722" : "#2266AA")
+                }
+            }
+        }
+        """, items: (0..<120).map { cell($0) })
+        let rows = try forEach(rt)
+        let scroll = try XCTUnwrap(rows.layoutParent?.layoutParent)
+        let size = CGSize(width: 320, height: 480)
+        rt.unrealize(rows, row: 100)
+        _ = rt.flush()
+        engine.layout(rt.root, in: size)
+        let offset = rows.rowOffsets[40] + 7
+        scroll.scrollOffset.y = offset
+        let first = try XCTUnwrap(rows.lazyRows?[40])
+        XCTAssertTrue(rt.applyListOps("items", [.patch(key: 40, fields: ["head": true])]))
+        XCTAssertFalse(rt.flush().needsLayout)
+        rt.unrealize(rows, row: 40)
+        XCTAssertTrue(rt.realize(rows, row: 100) === first)
+        rt.realize(rows, row: 40)
+        _ = rt.flush()
+        engine.layout(rt.root, in: size)
+        XCTAssertEqual(scroll.scrollOffset.y, offset)
+    }
+
     func testContentAndDeletionBeforePlacementPreserveTheFirstSurvivor() throws {
         let (rt, engine) = try runtime(source, items: (0..<120).map { cell($0) })
         let rows = try forEach(rt)
