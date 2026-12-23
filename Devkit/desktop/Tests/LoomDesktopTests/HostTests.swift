@@ -1016,6 +1016,27 @@ final class HostTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(pictures["end"]).maxX, size.width, accuracy: 0.01)
     }
 
+    func testFirstLineIndentFollowsTheAvailableWidth() throws {
+        let screen = try open("""
+        state width = 24
+        state bounds = nil
+        HStack {
+            VStack {
+                Text(" ").firstLineIndent(60).geometry($bounds).onChange { emit("width", newValue.width) }
+            }.frame(width: width)
+            Spacer()
+        }
+        """)
+        let widths = geometryWidths(screen) {
+            screen.frame(size, scale: 1, time: 0)
+            screen.show(["width": .int(23)])
+            screen.frame(size, scale: 1, time: 1)
+            screen.show(["width": .int(140)])
+            screen.frame(size, scale: 1, time: 2)
+        }
+        XCTAssertEqual(widths, [23, 22, 60])
+    }
+
     func testAFirstLineIndentMovesOnlyTheFirstLine() throws {
         let screen = try open("""
         VStack {
