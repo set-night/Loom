@@ -1037,6 +1037,19 @@ final class HostTests: XCTestCase {
         XCTAssertEqual(widths, [23, 22, 60])
     }
 
+    func testAnUnboundedIndentIsRecheckedAtTheWidthLimit() throws {
+        let label = "Text(\" \").firstLineIndent(60)"
+        let screen = try open(label)
+        let engine = LayoutEngine(measurer: screen.type)
+        for source in [label, "ZStack { \(label) }"] {
+            let runtime = LoomRuntime(document: try LoomCompiler.compile(source))
+            let natural = engine.size(runtime.root, CGSize(width: CGFloat.infinity, height: 100))
+            let constrained = engine.size(runtime.root, CGSize(width: natural.width, height: 100))
+            XCTAssertEqual(natural.width, 60, source)
+            XCTAssertEqual(constrained.width, 59, source)
+        }
+    }
+
     func testAFirstLineIndentMovesOnlyTheFirstLine() throws {
         let screen = try open("""
         VStack {
