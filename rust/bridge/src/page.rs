@@ -1817,6 +1817,7 @@ pub(crate) fn open_with_facts(
                         let mut previous = previous.try_lock().ok()?;
                         let previous = previous.as_mut()?;
                         if previous.metrics.hosted.as_ref()?.asker.host != asker.host { return None; }
+                        live.page.restore_swiped_rows(previous.page.swiped_rows());
                         live.page.inherit_document_scope(&mut previous.page);
                     }
                     facts.set(facts::of(live.page.session()));

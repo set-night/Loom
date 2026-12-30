@@ -593,9 +593,11 @@ impl PageLayout {
     pub(crate) fn row_states(&self) -> Vec<RowState> {
         self.row_flights
             .iter()
-            .map(|flight| RowState {
-                needs_icons: flight.needs_icons,
-                ..flight.row.state(self.identity(flight.element), flight.active, flight.rtl, flight.sides.clone())
+            .map(|flight| {
+                let mut state = flight.row.state(self.identity(flight.element), flight.active, flight.rtl, flight.sides.clone());
+                state.icons = flight.icons.clone();
+                state.needs_icons = flight.needs_icons;
+                state
             })
             .collect()
     }
