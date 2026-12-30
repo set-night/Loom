@@ -1192,7 +1192,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("swipes")] => {
-            let rows = page.swiped_rows();
+            let rows = page.host_swipe_rows();
             let held = page.held_swipe();
             let calls = std::mem::take(&mut live.swipe_calls);
             super::swipes::write(&mut w, page.snapshot().ok()?.session, rows, held, calls)?;

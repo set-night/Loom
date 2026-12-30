@@ -2,18 +2,15 @@ import CLoomHost
 import Foundation
 import LoomCore
 
-typealias SwipeOption = LoomSwipeOptionFields
-
 final class SwipeIcon {
     let name: String
     let picture = loom_image_create()
-    let icon: LoomSwipeLayout.Icon
-    let isFlipped: Bool
+    let size: CGSize, offset: CGFloat, isFlipped: Bool
     private let play: (Bool) -> Void
     private(set) var isPlaying = false
 
     init(_ id: String, size: CGSize, offset: CGFloat, isFlipped: Bool, play: @escaping (Bool) -> Void) {
-        (name, icon, self.isFlipped, self.play) = ("swipe:\(picture):" + id, LoomSwipeLayout.Icon(size: size, offset: offset, fits: false), isFlipped, play)
+        (name, self.size, self.offset, self.isFlipped, self.play) = ("swipe:\(picture):" + id, size, offset, isFlipped, play)
     }
 
     deinit { loom_image_close(picture) }
@@ -28,19 +25,15 @@ final class SwipeIcon {
 final class RowSwipe {
     weak var element: Element?
     let id: String
-    let layout: LoomSwipeLayout
     let icons: [SwipeIcon?]
     var state: LoomRustSwipe
-    var motion: LoomSwipeMotion { state.motion }
-    var direction: CGFloat { state.direction }
-    var pressed: Int? { state.pressed }
 
-    init(_ e: Element, _ row: LoomRustSwipe, layout: LoomSwipeLayout, icons: [SwipeIcon?]) {
-        (element, id, state, self.layout, self.icons) = (e, e.style.id, row, layout, icons)
+    init(_ e: Element, _ row: LoomRustSwipe, icons: [SwipeIcon?]) {
+        (element, id, state, self.icons) = (e, e.style.id, row, icons)
     }
 
     func playIcons() {
-        for (index, icon) in icons.enumerated() { icon.map { $0.setPlaying(motion.playsIcon(index, in: layout, playing: $0.isPlaying)) } }
+        for (button, icon) in zip(state.buttons, icons) { icon?.setPlaying(button.plays) }
     }
 
     func stopIcons() { icons.forEach { $0?.setPlaying(false) } }
@@ -59,8 +52,6 @@ final class RowSwipes {
         mutating func end() { (last, isFirst) = (nil, true) }
     }
 
-    private let type: Typesetter
-    private let images: Images
     private let clock: Clock
     var perform: (Int32, Element, [Value]) -> Void = { _, _, _ in }
     var reducesMotion: () -> Bool = { false }
@@ -68,7 +59,7 @@ final class RowSwipes {
     var needsHorizontalStart = false
     var isInverted: () -> Bool = { true }
     private var start = WheelStart()
-    var makeIcon: ((SwipeOption, CGFloat) -> SwipeIcon?)?
+    var makeIcon: ((String, LoomColor, CGFloat) -> SwipeIcon?)?
     var onChange: ((String?) -> Void)?
     private var shownId: String?
     private(set) var open: RowSwipe? { didSet { noteChange() } }
@@ -76,9 +67,7 @@ final class RowSwipes {
     private var held: LoomRustSwipe.Kind?
     private var view: (element: Element, distance: CGFloat)?
 
-    init(type: Typesetter, images: Images, clock: Clock) {
-        (self.type, self.images, self.clock) = (type, images, clock)
-    }
+    init(type: Typesetter, images: Images, clock: Clock) { self.clock = clock }
 
     var tracks: Bool { held != nil || view != nil }
     var tracksRow: Bool { held == .row }
@@ -88,7 +77,7 @@ final class RowSwipes {
 
     func noteWheel(within timeout: Double) { start.note(at: clock.now, within: timeout) }
     func endWheel() { start.end() }
-    func mayBeginRow(dx: Double, dy: Double) -> Bool { !needsHorizontalStart || start.isFirst && LoomSwipeStart.isSideways(dx: dx, dy: dy) }
+    func mayBeginRow(dx: Double, dy: Double) -> Bool { !needsHorizontalStart || start.isFirst && dy == 0 && dx != 0 }
 
     private func noteChange() {
         let id = (open ?? closing.last)?.id
@@ -105,16 +94,11 @@ final class RowSwipes {
     func offset(_ e: Element) -> CGFloat {
         guard !isEmpty else { return 0 }
         let swipe = open?.element === e ? open : closing.first { $0.element === e }
-        return swipe.map { $0.layout.header($0.motion).offset } ?? 0
+        return swipe?.state.offset ?? 0
     }
 
-    func beginView(_ e: Element, by dx: CGFloat) {
-        view = (e, dx)
-    }
-
-    func move(by dx: CGFloat) {
-        view?.distance += dx
-    }
+    func beginView(_ e: Element, by dx: CGFloat) { view = (e, dx) }
+    func move(by dx: CGFloat) { view?.distance += dx }
 
     func lift(cancelled: Bool = false) {
         held = nil
@@ -127,37 +111,7 @@ final class RowSwipes {
     @discardableResult
     func close() -> Bool {
         lift(cancelled: true)
-        guard let swipe = open, swipe.motion.state != .filling, swipe.motion.wantsOpen else { return false }
-        swipe.state.close(at: clock.now, animated: !reducesMotion())
-        requestHostFrame(195)
-        return true
-    }
-
-    private func make(_ e: Element, _ row: LoomRustSwipe) -> RowSwipe? {
-        guard let fields = e.swipeFields else { return nil }
-        let options = LoomSwipeOptionLists(fields).options(direction: row.direction, rightToLeft: row.rightToLeft)
-        guard !options.isEmpty else { return nil }
-        let size = CGSize(width: max(0, e.frame.width - CGFloat(max(0, fields["trailingInset"]?.asDouble ?? 0))), height: e.frame.height)
-        let (layout, icons) = layout(options, row.direction, size: size, pills: fields["style"]?.asString == "pills")
-        return RowSwipe(e, row, layout: layout, icons: icons)
-    }
-
-    private func title(_ option: SwipeOption, inside: Bool) -> TextBlock {
-        let face = type.palette.face(FontSpec(size: inside ? 13 : 11, weight: "medium"))
-        return type.line(option.title, face, inside ? type.palette.ink(option.iconColor, "white") : type.palette.ink(option.textColor, "secondary"))
-    }
-
-    private func layout(_ options: [SwipeOption], _ direction: CGFloat, size: CGSize, pills: Bool) -> (LoomSwipeLayout, [SwipeIcon?]) {
-        let sample = type.line("", type.palette.face(FontSpec(size: 11, weight: "medium")), .clear), titleHeight = CGFloat((sample.ascent + sample.descent).rounded(.up))
-        let side = LoomSwipeMetrics.metrics(for: size.height, hasVisualIcons: true, scale: 0.8, titleLineHeight: titleHeight).iconMaxSide
-        let icons = options.map { makeIcon?($0, side) }
-        let buttons = zip(options, icons).map { option, own -> LoomSwipeLayout.Button in
-            let icon = own?.icon ?? (option.icon.isEmpty ? nil : images.size(option.icon).map { LoomSwipeLayout.Icon(size: $0) })
-            let title = title(option, inside: icon == nil)
-            return LoomSwipeLayout.Button(titleSize: CGSize(width: (title.widths.first ?? 0).rounded(.up), height: (title.ascent + title.descent).rounded(.up)), icon: icon)
-        }
-        let metrics = LoomSwipeMetrics.fitting(height: size.height, buttons: buttons, pills: pills, titleLineHeight: titleHeight)
-        return (LoomSwipeLayout(metrics: metrics, buttons: buttons, direction: direction, size: size, scale: 2), icons)
+        return false
     }
 }
 
@@ -171,27 +125,21 @@ extension RowSwipes {
     func holds(_ row: LoomRustSwipe) -> Bool { known(row) != nil }
 
     func playIcons() { ([open] + closing).forEach { $0?.playIcons() } }
+    func iconValues() -> [Value]? {
+        guard let open, open.state.needsIcons else { return nil }
+        return open.icons.map { icon in
+            icon.map { .list([.string($0.name), .double(Double($0.size.width)), .double(Double($0.size.height)), .double(Double($0.offset)), .bool($0.isFlipped)]) } ?? .null
+        }
+    }
+
 
     func forgetRust() {
-        if open?.state.tracking == true || open?.pressed != nil {
+        if open?.state.isTracked == true {
             open?.stopIcons()
             open = nil
             held = nil
         }
-        ([open] + closing).forEach { $0?.state.id = 0 }
-    }
-
-    func given(id: (Element) -> Int?) -> [LoomRustSwipe] {
-        (closing + [open]).compactMap { swipe in
-            guard let swipe, let e = swipe.element else { return nil }
-            if swipe.state.id == 0 { swipe.state.id = id(e) ?? 0 }
-            guard swipe.state.id != 0 else { return nil }
-            var row = swipe.state
-            if swipe.icons.contains(where: { $0 != nil }) {
-                row.icons = swipe.icons.map { $0.map { .list([.string($0.name), .double(Double($0.icon.size.width)), .double(Double($0.icon.size.height)), .double(Double($0.icon.offset)), .bool($0.isFlipped)]) } ?? .null }
-            }
-            return row
-        }
+        ([open] + closing).forEach { $0?.stopIcons() }
     }
 
     func take(_ rows: [LoomRustSwipe], held: LoomRustSwipe.Held?, element: (Int, Int32) -> Element?) {
@@ -208,11 +156,14 @@ extension RowSwipes {
         self.held = held?.kind
     }
 
+    private func make(_ e: Element, _ row: LoomRustSwipe) -> RowSwipe? {
+        guard !row.buttons.isEmpty else { return nil }
+        let icons = row.buttons.map { button in makeIcon?(button.id, button.color, button.iconSide) }
+        return RowSwipe(e, row, icons: icons)
+    }
+
     private func known(_ row: LoomRustSwipe) -> RowSwipe? {
-        guard !row.needsIcons || makeIcon == nil else { return nil }
-        return ([open] + closing).lazy.compactMap { $0 }.first {
-            $0.state.id == row.id && $0.direction == row.direction && $0.element?.parent != nil
-        }
+        ([open] + closing).lazy.compactMap { $0 }.first { $0.state.id == row.id && $0.element?.parent != nil }
     }
 }
 #endif

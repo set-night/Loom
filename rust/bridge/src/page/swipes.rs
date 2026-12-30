@@ -1,11 +1,10 @@
-use super::{find, frame::Writer, input::*, interaction::scalar};
-use crate::scroll::SwipeMotionObject;
+use super::{frame::Writer, input::*, interaction::scalar};
 use loom_runtime::{
     controls::{
         Point,
         actions::Tap,
         batch::{Change, Input as Control, TimedInput},
-        reveal::{RowIcon, RowState},
+        reveal::RowIcon,
         row_wheel::RowWheelEvent,
         swipe::{Held, HeldKind, Report},
         swipe_wheel::EventPhase,
@@ -112,35 +111,25 @@ impl Writer {
     }
 }
 
-pub(super) fn write(w: &mut Writer, session: &Session<'_>, rows: Vec<RowState>, held: Option<Held>, calls: Vec<Call>) -> Option<()> {
-    let rows = rows
-        .into_iter()
-        .filter_map(|row| {
-            let instance = session.instances().iter().find(|i| i.identity == row.identity)?;
-            Some((instance.node.0, row))
-        })
-        .collect::<Vec<_>>();
+pub(super) fn write(w: &mut Writer, session: &Session<'_>, rows: Vec<loom_runtime::display::RowHostState>, held: Option<Held>, calls: Vec<Call>) -> Option<()> {
     w.count(3)?;
     w.open(rows.len())?;
-    for (node, row) in rows {
-        w.open(15)?;
+    for row in rows {
+        let node = session.instances().iter().find(|i| i.identity == row.identity)?.node.0;
+        w.open(7)?;
         w.place((row.identity, node))?;
         w.flag(row.active)?;
-        w.flag(row.rtl)?;
-        w.real(row.direction)?;
-        w.real(row.time)?;
-        let motion = SwipeMotionObject::keep(row.motion, Some(row.sides));
-        w.whole(motion.id as i64)?;
-        w.flag(row.awaits_update)?;
-        w.flag(row.delivered)?;
-        w.flag(row.tracking)?;
-        w.whole(row.pressed.map_or(-1, |index| index as i64))?;
-        w.flag(row.highlighted)?;
-        match row.deadline {
-            Some(time) => w.real(time)?,
-            None => w.byte(0)?,
+        w.flag(row.open)?;
+        w.flag(row.tracked)?;
+        w.real(row.offset)?;
+        w.open(row.buttons.len())?;
+        for button in row.buttons {
+            w.open(4)?;
+            w.string(&button.id)?;
+            w.floats(&button.color)?;
+            w.real(button.icon_side)?;
+            w.flag(button.plays)?;
         }
-        w.samples(&row.samples)?;
         w.flag(row.needs_icons)?;
     }
     match held.and_then(|held| Some((place(session, held.instance)?, held))) {
@@ -174,55 +163,6 @@ pub(super) fn write(w: &mut Writer, session: &Session<'_>, rows: Vec<RowState>, 
         }
     }
     Some(())
-}
-
-pub(super) fn read(row: Input<'_>) -> Option<RowState> {
-    let &[
-        Input::Int(identity),
-        Input::Int(_),
-        Input::Bool(active),
-        Input::Bool(rtl),
-        direction,
-        time,
-        Input::Int(motion),
-        Input::Bool(awaits_update),
-        Input::Bool(delivered),
-        Input::Bool(tracking),
-        Input::Int(pressed),
-        Input::Bool(highlighted),
-        deadline,
-        Input::List(samples),
-        Input::List(icons),
-    ] = list(row)?
-    else {
-        return None;
-    };
-    let object = find::<SwipeMotionObject>(motion as u64)?;
-    let motion = object.motion.lock().ok()?.clone();
-    Some(RowState {
-        identity: InstanceId(identity as u64),
-        sides: object.sides.clone()?,
-        active,
-        rtl,
-        direction: scalar(direction)?,
-        time: scalar(time)?,
-        motion,
-        awaits_update,
-        delivered,
-        tracking,
-        pressed: usize::try_from(pressed).ok(),
-        highlighted,
-        deadline: match deadline {
-            Input::Null => None,
-            time => Some(scalar(time)?),
-        },
-        samples: samples
-            .chunks_exact(2)
-            .map(|pair| Some((scalar(pair[0])?, scalar(pair[1])?)))
-            .collect::<Option<Vec<_>>>()?,
-        icons: icons.iter().map(|&row| icon(row)).collect::<Option<Vec<_>>>()?,
-        needs_icons: false,
-    })
 }
 
 fn icon(row: Input<'_>) -> Option<Option<RowIcon>> {

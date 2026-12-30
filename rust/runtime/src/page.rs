@@ -1272,6 +1272,10 @@ impl<'doc> Page<'doc> {
         self.layout.buttons_without_icons()
     }
 
+    pub fn host_swipe_rows(&self) -> Vec<crate::display::RowHostState> {
+        self.layout.host_swipe_rows()
+    }
+
     pub fn give_row_icons(&mut self, icons: Vec<Option<crate::controls::reveal::RowIcon>>, host: &mut impl TextHost) -> Result<bool> {
         let changed = self.layout.give_row_icons(icons, &self.session, host)?;
         self.host_changed |= changed;

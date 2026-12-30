@@ -92,6 +92,17 @@ pub struct RowButton {
     pub id: String,
     pub color: Rgba,
     pub icon_side: f64,
+    pub plays: bool,
+}
+
+pub struct RowHostState {
+    pub identity: InstanceId,
+    pub active: bool,
+    pub open: bool,
+    pub tracked: bool,
+    pub offset: f64,
+    pub buttons: Vec<RowButton>,
+    pub needs_icons: bool,
 }
 
 struct Look {
@@ -863,13 +874,33 @@ impl PageLayout {
     }
 
     /// The buttons of the open row, the first time they are shown.
+    fn row_buttons(row: &RowFlight) -> Vec<RowButton> {
+        let icon_side = SwipeMetrics::new(row.layout.size.height, true, 0.8, 14.).icon_side;
+        row.row.options.iter().zip(&row.looks).enumerate().map(|(index, (item, look))| RowButton {
+            id: item.id.clone(),
+            color: look.color,
+            icon_side,
+            plays: loom_motion::icon_plays_in(&row.row.run.motion, index, &row.layout, false),
+        }).collect()
+    }
+
     pub fn buttons_without_icons(&self) -> Vec<RowButton> {
         let Some(row) = self.row_flights.iter().find(|r| r.active && !r.icons_given) else {
             return Vec::new();
         };
-        // The height of a line of the titles is all that the side of an icon depends on besides the row.
-        let icon_side = SwipeMetrics::new(row.layout.size.height, true, 0.8, 14.).icon_side;
-        row.row.options.iter().zip(&row.looks).map(|(item, look)| RowButton { id: item.id.clone(), color: look.color, icon_side }).collect()
+        Self::row_buttons(row)
+    }
+
+    pub(crate) fn host_swipe_rows(&self) -> Vec<RowHostState> {
+        self.row_flights.iter().map(|row| RowHostState {
+            identity: self.identity(row.element),
+            active: row.active,
+            open: row.row.run.motion.wants_open(),
+            tracked: row.row.buttons.tracking,
+            offset: row.offset(),
+            buttons: Self::row_buttons(row),
+            needs_icons: row.needs_icons,
+        }).collect()
     }
 
     /// Lays the open row out again around the host's icons, `None` for a button that keeps its own.

@@ -416,6 +416,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         guard let read = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
         holdsSwipes = true
         swipes.take(read.rows, held: read.held) { element($0, $1) }
+        _ = giveIcons()
     }
 
     func followSwipes(wake: () -> Void) {
@@ -425,12 +426,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         } else { wake() }
     }
 
-    private func giveSwipes() -> Bool {
-        guard usesSwipes, holdsSwipes, let session else { return false }
-        holdsSwipes = false
-        let rows = swipes.given { handles([$0]).first?.id }
-        guard isSwiping || !rows.isEmpty else { return false }
-        return session.request([.string("swipes"), .list(rows.map(\.value))]) != nil
+    private func giveIcons() -> Bool {
+        guard usesSwipes, let session, let icons = swipes.iconValues() else { return false }
+        return session.accept([.string("rowIcons"), .list(icons)]) != nil
     }
 
     func wake(_ layout: () -> Void) {
@@ -460,7 +458,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func settle(_ next: Surface? = nil, restoring: Bool = false, positions: [Position]? = nil) -> Bool {
         if next == nil { now = (runtime.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
-        let gave = giveSwipes()
+        let gave = false
         let saved = restoring ? (runtime.delegate as? Screen)?.carried?.view : nil
         if let (id, old) = pinScroll, let scroll = scrolls.first(where: { $0.identity == id }),
            let element = runtime.projectedElement(instance: id), element.scrollOffset != old, element.scrollOffset != scroll.offset {
