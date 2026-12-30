@@ -118,7 +118,6 @@ pub(super) fn write(w: &mut Writer, session: &Session<'_>, rows: Vec<loom_runtim
         let node = session.instances().iter().find(|i| i.identity == row.identity)?.node.0;
         w.open(7)?;
         w.place((row.identity, node))?;
-        w.flag(row.active)?;
         w.flag(row.open)?;
         w.flag(row.tracked)?;
         w.real(row.offset)?;

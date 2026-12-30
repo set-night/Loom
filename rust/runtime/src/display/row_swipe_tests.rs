@@ -160,6 +160,32 @@ fn a_page_goes_on_with_a_row_that_another_page_swiped() {
 }
 
 #[test]
+fn a_replaced_page_keeps_a_row_while_it_moves() {
+    let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
+    let mut surface = Surface { viewport: Size { width: 400., height: 420. }, now: 1., ..Default::default() };
+    let open = |host: &mut Host| Page::open_bytes(&document, Trust::App, &[], &[], surface, host).unwrap();
+    let mut pages = [open(&mut host), open(&mut host)];
+    for turn in 0..24 {
+        surface.now += 0.016;
+        if turn < 8 {
+            let phase = if turn == 0 { Phase::Began } else if turn == 7 { Phase::Ended } else { Phase::Changed };
+            let dx = if turn == 7 { 0. } else { -14. };
+            pages[0].step_inputs(&[], &[TimedInput { time: surface.now, event: Input::Wheel {
+                point: Point { x: 200., y: 35. }, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
+            } }], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+        }
+        if turn == 2 {
+            pages[1].restore_swiped_rows(pages[0].swiped_rows());
+        }
+        pages[0].step(&[], &[], surface, &mut host).unwrap();
+        pages[1].step(&[], &[], surface, &mut host).unwrap();
+        if turn >= 2 {
+            assert_eq!(state(&pages[0]).1, state(&pages[1]).1, "{turn}");
+        }
+    }
+}
+
+#[test]
 fn a_swiped_row_wears_the_icons_of_its_host() {
     use crate::controls::reveal::RowIcon;
     let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
