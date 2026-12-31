@@ -85,7 +85,16 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     init(_ screen: Screen) {
         (runtime, clock, swipes) = (screen.runtime, screen.clock, screen.painter.swipes)
         generation = runtime.handle?.id
+        swipes.closeRows = { [weak self] in self?.closeRows() ?? false }
         swipes.forgetRust()
+    }
+
+    func closeRows() -> Bool {
+        guard usesSwipes, let session, session.handle === page else { return false }
+        var closed = false
+        _ = session.accept([.string("closeRows"), .double(clock.now), .bool(!reducesMotion), .bool(false)], reply: { closed = $0.byte() == 1 })
+        if closed { surface = nil; redraw(209) }
+        return closed
     }
 
     deinit {
@@ -416,7 +425,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         guard let read = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
         holdsSwipes = true
         swipes.take(read.rows, held: read.held) { element($0, $1) }
-        _ = giveIcons()
+        giveIcons()
     }
 
     func followSwipes(wake: () -> Void) {
@@ -426,9 +435,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         } else { wake() }
     }
 
-    private func giveIcons() -> Bool {
-        guard usesSwipes, let session, let icons = swipes.iconValues() else { return false }
-        return session.accept([.string("rowIcons"), .list(icons)]) != nil
+    private func giveIcons() {
+        guard usesSwipes, let session, let icons = swipes.iconValues() else { return }
+        _ = session.accept([.string("rowIcons"), .list(icons)])
     }
 
     func wake(_ layout: () -> Void) {
@@ -458,16 +467,15 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func settle(_ next: Surface? = nil, restoring: Bool = false, positions: [Position]? = nil) -> Bool {
         if next == nil { now = (runtime.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
-        let gave = false
         let saved = restoring ? (runtime.delegate as? Screen)?.carried?.view : nil
         if let (id, old) = pinScroll, let scroll = scrolls.first(where: { $0.identity == id }),
            let element = runtime.projectedElement(instance: id), element.scrollOffset != old, element.scrollOffset != scroll.offset {
             (isAwake, element.rendered) = (true, true)
         }
         pinScroll = nil
-        guard isAwake || gave || saved != nil else { return true }
+        guard isAwake || saved != nil else { return true }
         defer { isAwake = false; rowCounts.removeAll(keepingCapacity: true) }
-        guard let surface = next ?? currentSurface, gave || !scrolls.isEmpty else { return true }
+        guard let surface = next ?? currentSurface, !scrolls.isEmpty else { return true }
         if let saved {
             isAwake = true
             saved.restoreScrolls(in: runtime) { $0.scrollPosition = $1 }
@@ -479,7 +487,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             (runtime.delegate as? Screen)?.hostingView?.preservePendingScroll(element)
             return request
         }
-        if requests.isEmpty, !gave, saved?.row == nil { return true }
+        if requests.isEmpty, saved?.row == nil { return true }
         if !requests.isEmpty, restoring || (runtime.delegate as? Screen)?.painter.scrolled == nil { _ = observe([.string("restoreScroll")]) }
         return step(surface, [], requests)
     }

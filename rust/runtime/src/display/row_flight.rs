@@ -97,7 +97,6 @@ pub struct RowButton {
 
 pub struct RowHostState {
     pub identity: InstanceId,
-    pub active: bool,
     pub open: bool,
     pub tracked: bool,
     pub offset: f64,
@@ -896,7 +895,6 @@ impl PageLayout {
     pub(crate) fn host_swipe_rows(&self) -> Vec<RowHostState> {
         self.row_flights.iter().map(|row| RowHostState {
             identity: self.identity(row.element),
-            active: row.active,
             open: row.row.run.motion.wants_open(),
             tracked: row.row.buttons.tracking,
             offset: row.offset(),

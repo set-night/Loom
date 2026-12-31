@@ -1450,7 +1450,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     @discardableResult
     func closeSwipe() -> Bool {
         if painter.swipes.tracks { dropRustSwipe() }
-        if holdsRustSwipe { wakeHostedPage() }
+        if holdsRustSwipe { return hostedPage?.closeRows() == true }
         return painter.swipes.close()
     }
 

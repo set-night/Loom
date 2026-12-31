@@ -241,12 +241,14 @@ pub(super) fn step_rows(live: &mut super::LivePage, now: f64) -> Option<()> {
     step(live, now, &inputs)
 }
 
-pub(super) fn close_rows(live: &mut super::LivePage, now: f64, animated: bool, drops: bool) -> Option<()> {
+pub(super) fn close_rows(live: &mut super::LivePage, now: f64, animated: bool, drops: bool) -> Option<bool> {
+    let before = live.page.host_swipe_rows().iter().any(|row| row.open || row.tracked);
     step(live, now, &[TimedInput { time: now, event: Control::CloseRows { animated, drops } }])?;
     if drops {
         live.page.drop_row_wheel();
     }
-    Some(())
+    let after = live.page.host_swipe_rows().iter().any(|row| row.open || row.tracked);
+    Some(before && !after)
 }
 
 fn step(live: &mut super::LivePage, now: f64, inputs: &[TimedInput<'_>]) -> Option<()> {
@@ -553,9 +555,18 @@ mod tests {
     fn closing_from_the_host_ends_the_row() {
         let mut row = Row::open();
         row.swipe(-130.);
-        row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]);
+        assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)])).byte(), 1);
         assert_eq!(row.shown() & 7, 1 | 2);
-        row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(false), Bool(true)]);
+        assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(false), Bool(true)])).byte(), 1);
         assert_eq!(row.shown(), 0);
+    }
+
+    #[test]
+    fn closing_rows_reports_false_for_a_closed_or_filling_row() {
+        let mut row = Row::open();
+        assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)])).byte(), 0);
+        row.wheel(0., 0., BEGAN, 0);
+        row.wheel(-20., 0., CHANGED, 0);
+        assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)])).byte(), 0);
     }
 }

@@ -54,6 +54,7 @@ final class RowSwipes {
 
     private let clock: Clock
     var perform: (Int32, Element, [Value]) -> Void = { _, _, _ in }
+    var closeRows: (() -> Bool)?
     var reducesMotion: () -> Bool = { false }
     var allows: ((CGFloat) -> Bool)?
     var needsHorizontalStart = false
@@ -67,7 +68,7 @@ final class RowSwipes {
     private var held: LoomRustSwipe.Kind?
     private var view: (element: Element, distance: CGFloat)?
 
-    init(type: Typesetter, images: Images, clock: Clock) { self.clock = clock }
+    init(clock: Clock) { self.clock = clock }
 
     var tracks: Bool { held != nil || view != nil }
     var tracksRow: Bool { held == .row }
@@ -100,18 +101,20 @@ final class RowSwipes {
     func beginView(_ e: Element, by dx: CGFloat) { view = (e, dx) }
     func move(by dx: CGFloat) { view?.distance += dx }
 
-    func lift(cancelled: Bool = false) {
+    @discardableResult
+    func lift(cancelled: Bool = false) -> Bool {
+        let wasHeld = held != nil || view != nil
         held = nil
-        guard let (e, moved) = view else { return }
+        guard let (e, moved) = view else { return wasHeld }
         view = nil
-        guard !cancelled, let hit = LoomViewSwipe.triggered(e, dx: moved) else { return }
+        guard !cancelled, let hit = LoomViewSwipe.triggered(e, dx: moved) else { return wasHeld }
         perform(hit.action, e, [.int(hit.direction)])
+        return wasHeld
     }
 
     @discardableResult
     func close() -> Bool {
-        lift(cancelled: true)
-        return false
+        lift(cancelled: true) || closeRows?() == true
     }
 }
 
@@ -131,8 +134,6 @@ extension RowSwipes {
             icon.map { .list([.string($0.name), .double(Double($0.size.width)), .double(Double($0.size.height)), .double(Double($0.offset)), .bool($0.isFlipped)]) } ?? .null
         }
     }
-
-
     func forgetRust() {
         if open?.state.isTracked == true {
             open?.stopIcons()
@@ -163,7 +164,7 @@ extension RowSwipes {
     }
 
     private func known(_ row: LoomRustSwipe) -> RowSwipe? {
-        ([open] + closing).lazy.compactMap { $0 }.first { $0.state.id == row.id && $0.element?.parent != nil }
+        ([open] + closing).lazy.compactMap { $0 }.first { $0.state.id == row.id && !row.needsIcons && $0.element?.parent != nil }
     }
 }
 #endif
