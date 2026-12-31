@@ -127,7 +127,7 @@ pub(super) fn write(w: &mut Writer, session: &Session<'_>, rows: Vec<loom_runtim
             w.byte(5)?;
             w.string(&button.id)?;
             w.open(4)?;
-            w.floats(&button.color)?;
+            for component in button.color { w.real(component)?; }
             w.real(button.icon_side)?;
             w.flag(button.plays)?;
         }
