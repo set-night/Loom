@@ -318,6 +318,13 @@ pub extern "C" fn loom_bridge_free(id: u64) -> bool {
 }
 
 crate::border! {
+    answer loom_prelude_cache_open = crate::prelude_cache::open;
+    answer loom_prelude_cache_read = crate::prelude_cache::read;
+    answer loom_prelude_cache_write = crate::prelude_cache::write;
+    answer loom_prelude_cache_clean = crate::prelude_cache::clean;
+}
+
+crate::border! {
     fill loom_color_parse = crate::page::color::parse;
     fill loom_markdown_parse = crate::markdown::parse;
     fill loom_markdown_runs = crate::markdown::runs;

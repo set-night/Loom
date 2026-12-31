@@ -150,6 +150,7 @@ public final class LoomUserPrelude {
     }
     private let sessionSigner: LoomOverrideSigner
     private var cacheSigner: LoomOverrideSigner?
+    private var cacheHandle: LoomBridgeObject?
     private var environment: (abi: String, cacheDirectory: URL?)?
     private var analyses = Analyses()
     private var storedLaunchIndex: Data?
@@ -197,6 +198,7 @@ public final class LoomUserPrelude {
             host = Host(resolver: resolver, abi: abi, cacheDirectory: cacheDirectory, servedKey: servedKey, screens: screens, bundled: bundled.map { ($0.folder, Self.bundledABI(build: $0.build)) })
             damaged.removeAll()
             cacheSigner = nil
+            cacheHandle = nil
             environment = nil
         }
         if warm {
@@ -815,161 +817,113 @@ public final class LoomUserPrelude {
         return chosen
     }
 
+    private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
+
+    private func handle(_ host: Host) -> LoomBridgeObject? {
+        if let handle = locked({ cacheHandle }) { return handle }
+        guard let own = resolved(host).cacheDirectory else { return nil }
+        let ownKey = signer(host, for: own).signingKey ?? Data()
+        let bundledKey = Self.bundledSigner.signingKey ?? Data(repeating: 0, count: LoomOverrideSigner.keyLength)
+        var fields: [String: Any] = ["own": own.path, "abi": resolved(host).abi, "trust": Int(host.resolver.documentTrust.rawValue), "sensitive": host.resolver.refusesSensitive, "key": Self.hex(ownKey), "bundledKey": Self.hex(bundledKey)]
+        if let bundled = host.bundled?.folder { fields["bundled"] = bundled.path }
+        guard let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return nil }
+        let answer = data.withUnsafeBytes { raw in loom_prelude_cache_open(0, raw.bindMemory(to: UInt8.self).baseAddress, data.count) }
+        guard let made = try? LoomBridgeObject(answer) else { return nil }
+        locked { cacheHandle = made }
+        return made
+    }
+
+    private func cacheAnswer(_ host: Host, _ call: (UInt64) -> LoomBridgeAnswer) -> [UInt8]? {
+        guard let handle = handle(host) else { return nil }
+        return try? handle.use { id in try LoomBridgeAnswer(call(id)).bytes() }
+    }
+
+    private func cacheRead(_ name: String, kind: Int, mode: Int, stale: Bool, host: Host) -> (header: [String: Any], body: Data)? {
+        let request: [String: Any] = ["name": name, "kind": kind, "mode": mode, "stale": stale]
+        guard let data = try? JSONSerialization.data(withJSONObject: request, options: [.sortedKeys]), let bytes = cacheAnswer(host, { id in data.withUnsafeBytes { raw in loom_prelude_cache_read(id, raw.bindMemory(to: UInt8.self).baseAddress, data.count) } }), bytes.count >= 4 else { return nil }
+        let length = Int(bytes[0]) << 24 | Int(bytes[1]) << 16 | Int(bytes[2]) << 8 | Int(bytes[3])
+        guard length > 0, bytes.count >= length + 4, let header = try? JSONSerialization.jsonObject(with: Data(bytes[4..<(4 + length)])) as? [String: Any] else { return nil }
+        return (header, Data(bytes[(4 + length)...]))
+    }
+
+    private func cacheWrite(_ request: [String: Any], host: Host) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: request, options: [.sortedKeys]), let bytes = cacheAnswer(host, { id in data.withUnsafeBytes { raw in loom_prelude_cache_write(id, raw.bindMemory(to: UInt8.self).baseAddress, data.count) } }) else { return false }
+        return bytes.isEmpty
+    }
+
     private func isBundled(_ url: URL, _ host: Host) -> Bool { url.deletingLastPathComponent().path == host.bundled?.folder.path }
 
-    private func cacheURL(key: String, host: Host) -> URL? {
-        let name = key + "." + Self.cacheExtension
-        if let file = host.bundled?.folder.appendingPathComponent(name), !locked({ damaged.contains(key) }), FileManager.default.fileExists(atPath: file.path) { return file }
-        return resolved(host).cacheDirectory?.appendingPathComponent(name)
-    }
-
-    private func write(_ file: (json: Data, payload: Data), to url: URL, host: Host) -> Bool {
-        guard !isBundled(url, host), let signature = signer(host, for: url).signature(fileName: url.lastPathComponent, data: file.json) else { return false }
-        do {
-            try file.payload.write(to: url, options: .atomic)
-            try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url), options: .atomic)
-            return true
-        } catch { return false }
-    }
-
     private func store(_ compiled: Compiled, key: String, id: String, modules: [String: String], host: Host) -> Compiled {
-        guard let url = cacheURL(key: key, host: host), let copy = Self.cacheRecord(compiled, id: id, key: key, modules: modules),
-              let file = Self.cacheFile(copy.header, body: copy.body), write(file, to: url, host: host), compiled.isMemory else { return compiled }
-        return .file
+        var request: [String: Any] = ["kind": "served", "id": id, "key": key, "served": "", "modules": modules]
+        switch compiled {
+        case let .memory(data): request["kind"] = "memory"; request["body"] = Self.hex(data)
+        case let .failure(reason): request["kind"] = "failure"; request["reason"] = reason
+        case .served: break
+        case .file: return compiled
+        }
+        return cacheWrite(request, host: host) && compiled.isMemory ? .file : compiled
     }
 
     private func loadCached(key: String, screen: Screen, host: Host, pass: WarmPass) -> Compiled? {
-        guard let url = cacheURL(key: key, host: host), let header = Self.readHeader(url, signer: signer(host, for: url)) else { return nil }
-        return Self.compiled(in: header, id: screen.id, key: key) { pass.moduleHash(($0 as NSString).isAbsolutePath ? $0 : screen.folder + $0) }
+        guard let (header, _) = cacheRead(key, kind: 0, mode: 0, stale: false, host: host), header["id"] as? String == screen.id, header["key"] as? String == key else { return nil }
+        let modules = header["modules"] as? [String: String] ?? [:]
+        for (path, hash) in modules { guard pass.moduleHash((path as NSString).isAbsolutePath ? path : screen.folder + path) == hash else { return nil } }
+        if let failure = header["failure"] as? String { return .failure(failure) }
+        return header["unchanged"] as? Bool == true ? .served : .file
     }
 
     private func document(for entry: Entry, id: String, host: Host, counting: Bool) -> Resolved? {
         let data: Data
         switch entry.compiled {
-        case let .memory(bytes):
-            data = bytes
+        case let .memory(bytes): data = bytes
         case .file:
-            if counting {
-                count {
-                    $0.reads += 1
-                    $0.verifications += 1
-                }
-            }
-            guard let url = cacheURL(key: entry.key, host: host) else { return nil }
-            guard let (header, body) = Self.readCache(url, signer: signer(host, for: url)), Self.describes(header, id: id, key: entry.key), Self.hasBody(header) else {
-                discard(entry.key, host: host)
-                return nil
-            }
+            if counting { count { $0.reads += 1; $0.verifications += 1 } }
+            guard let (_, body) = cacheRead(entry.key, kind: 0, mode: 1, stale: false, host: host) else { return nil }
             data = body
-        case .failure, .served:
-            return nil
+        case .failure, .served: return nil
         }
-        count {
-            if counting { $0.decodes += 1 } else { $0.prewarms += 1 }
-        }
-        guard let document = try? Document(data: data, limits: .bundled) else {
-            if entry.compiled == .file { discard(entry.key, host: host) }
-            return nil
-        }
+        count { if counting { $0.decodes += 1 } else { $0.prewarms += 1 } }
+        guard let document = try? Document(data: data, limits: .bundled) else { if entry.compiled == .file { discard(entry.key, host: host) }; return nil }
         return Resolved(key: entry.key, document: document, cost: data.count * Self.decodedCostFactor)
     }
 
     private func discard(_ key: String, host: Host) {
-        guard let url = cacheURL(key: key, host: host) else { return }
-        if isBundled(url, host) { return locked { _ = damaged.insert(key) } }
-        try? FileManager.default.removeItem(at: url)
-        try? FileManager.default.removeItem(at: LoomScreenResolver.signatureURL(url))
+        _ = cacheWrite(["discard": [key]], host: host)
     }
 
     private func prune(_ host: Host) {
-        guard let directory = resolved(host).cacheDirectory else { return }
-        let skin = LoomScreenResolver.activeSkin?()
         let active = locked { (components, currentTable?.key, Set(entries.values.map { $0.key }), stashed.map { Set($0.entries.values.map(\.key)) }) }
-        if let skin, skin.source == active.0, let key = active.1 { Self.remember(key, files: active.2, in: &recentSkinKeys) }
-        let keep = Self.keptFiles(active: active.2, older: active.3 + recentSkinKeys.map(\.1)) { key in
-            let file = directory.appendingPathComponent(key + "." + Self.cacheExtension)
-            guard let info = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
-                  info.isRegularFile == true, info.isSymbolicLink != true else { return nil }
-            return info.fileSize
-        }
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] {
-            guard let key = Self.cacheKey(fileName: name), !keep.contains(key) else { continue }
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
-        }
+        let skin = LoomScreenResolver.activeSkin?()
+        if let skin, skin.source == active.0, let key = active.1 { recentSkinKeys.removeAll { $0.0 == key }; recentSkinKeys.insert((key, active.2), at: 0); recentSkinKeys = Array(recentSkinKeys.prefix(3)) }
+        let request: [String: Any] = ["active": Array(active.2), "older": active.3.map(Array.init), "recent": recentSkinKeys.map { [$0.0, Array($0.1)] }]
+        _ = cacheWrite(request, host: host)
     }
 
     static let launchIndexName = "launch.index"
 
     private func storeLaunchIndex(_ host: Host) {
-        guard let directory = resolved(host).cacheDirectory else { return }
-        let table = locked { currentTable }
-        guard let table, let header = build(host).launchIndex(table), let file = Self.cacheFile(header), locked({ storedLaunchIndex != file.payload }) else { return }
-        let url = directory.appendingPathComponent(build(host).indexName(for: table.url))
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        if write(file, to: url, host: host) { locked { storedLaunchIndex = file.payload } }
+        guard let table = locked({ currentTable }) else { return }
+        let listed = table.entries.compactMapValues { entry -> [String]? in
+            switch entry.compiled { case .file where !entry.key.isEmpty: return ["file", entry.servedKey, entry.key]; case .served: return ["served", entry.servedKey, entry.key]; case let .failure(reason) where !entry.key.isEmpty: return ["failure", entry.servedKey, entry.key, reason]; case .memory, .file, .failure: return nil }
+        }
+        guard !listed.isEmpty else { return }
+        let request: [String: Any] = ["kind": "index", "name": build(host).indexName(for: table.url), "prelude": table.key, "components": table.url.path, "entries": listed, "ineligible": table.ineligible.sorted()]
+        _ = cacheWrite(request, host: host)
     }
 
     private func restoreLaunchIndex() {
         guard let host = locked({ components == nil ? self.host : nil }), let user = activeComponents(host) else { return }
-        let own = resolved(host)
-        for (folder, abi, stale) in [(own.cacheDirectory, own.abi, false), (host.bundled?.folder, host.bundled?.abi, false), (restoresStaleLaunchIndex ? own.cacheDirectory : nil, own.abi, true)] {
-            let build = build(host, abi: abi)
-            guard let url = folder?.appendingPathComponent(build.indexName(for: user.url)), let header = Self.readHeader(url, signer: signer(host, for: url)),
-                  let table = build.launchTable(header, key: user.key, url: user.url, allowsOtherBuild: stale, valid: LoomScreenResolver.isValidScreenId) else { continue }
-            let stored = Self.cacheFile(header)?.payload
-            return locked {
-                guard components == nil else { return }
-                restore(table)
-                storedLaunchIndex = stored
-            }
+        let ownName = build(host).indexName(for: user.url)
+        var candidates: [(String, String, Bool)] = [(ownName, resolved(host).abi, false)]
+        if let bundled = host.bundled { candidates.append((bundled.folder.lastPathComponent + ".launch.index", bundled.abi, false)) }
+        if restoresStaleLaunchIndex { candidates.append((ownName, resolved(host).abi, true)) }
+        for (name, abi, stale) in candidates {
+            guard let (header, _) = cacheRead(name, kind: 1, mode: 0, stale: stale, host: host), let table = build(host, abi: abi).launchTable(header, key: user.key, url: user.url, allowsOtherBuild: stale, valid: LoomScreenResolver.isValidScreenId) else { continue }
+            return locked { guard components == nil else { return }; restore(table) }
         }
     }
 
-    static func readHeader(_ url: URL, signer: LoomOverrideSigner) -> [String: Any]? {
-        guard let size = cacheFileSize(url), let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { handle.closeFile() }
-        guard let prefix = read(handle, count: 4), let length = headerLength(prefix, fileSize: size),
-              let json = read(handle, count: length) else { return nil }
-        return verifiedHeader(json, url: url, fileSize: size, signer: signer)
-    }
 
-    static func readCache(_ url: URL, signer: LoomOverrideSigner) -> (header: [String: Any], body: Data)? {
-        guard let size = cacheFileSize(url), let payload = try? Data(contentsOf: url), payload.count == size,
-              let length = headerLength(payload.prefix(4), fileSize: size) else { return nil }
-        let start = payload.startIndex + 4
-        guard let header = verifiedHeader(payload.subdata(in: start..<(start + length)), url: url, fileSize: size, signer: signer) else { return nil }
-        let body = payload.subdata(in: (start + length)..<payload.endIndex)
-        if hasBody(header) {
-            guard header["body"] as? String == LoomOverrideRecord.sha256(body) else { return nil }
-        }
-        return (header, body)
-    }
-
-    private static func cacheFileSize(_ url: URL) -> Int? {
-        guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), info.isRegularFile == true,
-              let size = info.fileSize, size >= 4, size <= maxCacheBytes else { return nil }
-        return size
-    }
-
-    private static func verifiedHeader(_ json: Data, url: URL, fileSize: Int, signer: LoomOverrideSigner) -> [String: Any]? {
-        guard let sidecar = try? Data(contentsOf: LoomScreenResolver.signatureURL(url)),
-              signer.verify(fileName: url.lastPathComponent, data: json, sidecar: sidecar) == .signed,
-              let header = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return nil }
-        let bodyBytes = hasBody(header) ? header["bytes"] as? Int : 0
-        guard let bodyBytes, 4 + json.count + bodyBytes == fileSize else { return nil }
-        return header
-    }
-
-    private static func read(_ handle: FileHandle, count: Int) -> Data? {
-        let data: Data?
-        if #available(macOS 10.15.4, *) {
-            data = try? handle.read(upToCount: count)
-        } else {
-            data = handle.readData(ofLength: count)
-        }
-        guard let data, data.count == count else { return nil }
-        return data
-    }
 }
 
 extension LoomUserPrelude: LoomPreludeLookup {}
@@ -1011,3 +965,40 @@ extension LoomScreenResolver {
     }
 }
 #endif
+
+extension LoomUserPrelude.Entry {
+    init?(launchFields fields: [String]) {
+        guard (3...4).contains(fields.count) else { return nil }
+        switch (fields[0], fields.count) {
+        case ("file", 3) where !fields[2].isEmpty: self.init(servedKey: fields[1], key: fields[2], compiled: .file)
+        case ("served", 3): self.init(servedKey: fields[1], key: fields[2], compiled: .served)
+        case ("failure", 4) where !fields[2].isEmpty: self.init(servedKey: fields[1], key: fields[2], compiled: .failure(fields[3]))
+        default: return nil
+        }
+    }
+}
+
+extension LoomUserPrelude {
+    struct Build {
+        let abi: String
+        let trust: LoomTrust
+        let refusesSensitive: Bool
+
+        func cacheKey(id: String, source: Data, prelude: String, keepsSensitive: Bool) -> String {
+            let sensitive = refusesSensitive && !keepsSensitive ? "refuses sensitive" : "allows sensitive"
+            let parts = ["loom-user-prelude-v3", abi, "trust \(trust.rawValue)", sensitive, id, prelude, LoomOverrideRecord.sha256(source)]
+            return LoomOverrideRecord.sha256(parts.joined(separator: "\n"))
+        }
+
+        func indexName(for url: URL) -> String { abi.hasPrefix("bundled ") ? url.lastPathComponent + ".launch.index" : "launch.index" }
+
+        func launchTable(_ header: [String: Any], key: String, url: URL, allowsOtherBuild: Bool, valid: (String) -> Bool) -> Table? {
+            guard header["v"] as? Int == 3, (header["abi"] as? String == abi || allowsOtherBuild), header["trust"] as? Int == Int(trust.rawValue), header["sensitive"] as? Bool == refusesSensitive,
+                  header["prelude"] as? String == key, header["components"] as? String == (abi.hasPrefix("bundled ") ? url.lastPathComponent : url.path), let listed = header["entries"] as? [String: [String]] else { return nil }
+            var entries: [String: Entry] = [:]
+            for (id, fields) in listed where valid(id) { entries[id] = Entry(launchFields: fields) }
+            let ineligible = Set((header["ineligible"] as? [String] ?? []).filter(valid))
+            return Table(key: key, url: url, entries: entries, ineligible: ineligible)
+        }
+    }
+}

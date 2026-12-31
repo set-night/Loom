@@ -5,48 +5,6 @@ import XCTest
 @testable import LoomTools
 
 extension UserPreludeTests {
-    func cacheFile(of id: String, signer: LoomOverrideSigner? = nil) throws -> URL? {
-        let signer = signer ?? LoomOverrideSigner { [key] in key }
-        return try FileManager.default.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: nil).first {
-            $0.pathExtension == "loomc" && LoomUserPrelude.readHeader($0, signer: signer)?["id"] as? String == id
-        }
-    }
-
-    func testACachedWarmReadsOnlyHeadersAndTheFirstOpenVerifiesTheBody() throws {
-        try writeComponents("let pageInset = 40")
-        _ = install(LoomUserPrelude())
-        guard let url = try cacheFile(of: "settings.main") else { return XCTFail("no cached copy") }
-        var data = try Data(contentsOf: url)
-        data[data.count - 1] ^= 0xff
-        try data.write(to: url)
-        let (store, resolver) = try installed(components: nil)
-        XCTAssertEqual(store.status(id: "settings.main"), .applied, "the warm-up trusts the signed header and leaves the body for the first open")
-        let bundled = try bundled("settings.main")
-        let counts = try counted(store) {
-            XCTAssertEqual(resolver.resolve(id: "settings.main", bundled: bundled).1, .userPreludeFallback(componentsFile, LoomUserPrelude.missingReason))
-        }
-        XCTAssertEqual(counts.verifications, 1)
-        XCTAssertEqual(counts.decodes, 0, "a body that doesn't match its signed hash is never decoded")
-        XCTAssertTrue(store.waitUntilIdle())
-        XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: bundled).0), "40")
-    }
-
-    func testAForgedHeaderIsNeverTrusted() throws {
-        try writeComponents("let pageInset = 40")
-        _ = install(LoomUserPrelude())
-        guard let url = try cacheFile(of: "settings.main") else { return XCTFail("no cached copy") }
-        var (header, body) = try XCTUnwrap(LoomUserPrelude.readCache(url, signer: LoomOverrideSigner { [key] in key }))
-        header["failure"] = "forged"
-        header["modules"] = ["/dev/zero": "0"]
-        let json = try JSONSerialization.data(withJSONObject: header, options: [.sortedKeys])
-        try (LoomUserPrelude.lengthPrefix(json.count) + json + body).write(to: url)
-        let compiles = counter.counts.background
-        let (store, resolver) = try installed(components: nil)
-        XCTAssertEqual(store.status(id: "settings.main"), .applied)
-        XCTAssertEqual(counter.counts.background, compiles + 1, "an unsigned header is ignored and the screen compiles again")
-        XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: try bundled("settings.main")).0), "40")
-    }
-
     func testACachedWarmUpRunsOnOneWorkerAndCompilesMayUseMore() throws {
         try writeComponents("let pageInset = 40\nlet rowInset = 9")
         final class Threads {

@@ -19,6 +19,7 @@ module CLoomBridge {
     header "loom_picture.h"
     header "loom_pixels.h"
     header "loom_prelude.h"
+    header "loom_prelude_cache.h"
     header "loom_pose.h"
     header "loom_radial.h"
     header "loom_selection_geometry.h"

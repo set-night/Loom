@@ -4,6 +4,7 @@ mod binary;
 pub mod command;
 mod builtins;
 pub mod changes;
+pub mod prelude_cache;
 mod color;
 mod date;
 mod document;

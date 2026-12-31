@@ -81,13 +81,6 @@ fn suffix_length(name: &[u8], extension: &[u8]) -> Option<usize> {
 }
 
 control_calls! {
-    fn loom_prelude_suffix(name:*const u8, count:usize, extension:*const u8, length:usize) -> usize = 0,
-        lend(name, count, |name| lend(extension, length, |extension| suffix_length(name?, extension?))).unwrap_or(0);
-    fn loom_prelude_cache_limits() -> CacheLimits = LIMITS, LIMITS;
-    fn loom_prelude_payload(header:usize, body:usize) -> usize = 0,
-        payload_size(header, body).unwrap_or(0);
-    fn loom_prelude_header(prefix:*const u8, count:usize, file:isize) -> usize = 0,
-        lend(prefix, count, |bytes| header_size(bytes?, file)).unwrap_or(0);
     fn loom_prelude_retain(costs:*const i64, count:usize, previous:isize, cost:i64, max_count:isize, max_cost:i64, evicting:bool) -> Retention = Retention::default(),
         lend(costs, count, |values| match values {
             Some(values) => retention(values, previous, cost, max_count, max_cost, evicting),

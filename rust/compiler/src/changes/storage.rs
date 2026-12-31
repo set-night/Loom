@@ -297,7 +297,7 @@ pub(super) fn file_name_of(path: &Path) -> String {
 }
 
 /// The size of a regular file; a link isn't one.
-pub(super) fn regular_size(path: &Path) -> Option<u64> {
+pub(crate) fn regular_size(path: &Path) -> Option<u64> {
     fs::symlink_metadata(path).ok().filter(fs::Metadata::is_file).map(|info| info.len())
 }
 
@@ -344,7 +344,7 @@ pub(super) mod faults {
 }
 
 /// Writes a file beside the old one and puts it in its place, with the permissions of the old one.
-pub(super) fn write_atomically(path: &Path, data: &[u8]) -> Result<()> {
+pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> Result<()> {
     #[cfg(test)]
     faults::step(path).map_err(io)?;
     static WRITES: AtomicU64 = AtomicU64::new(0);

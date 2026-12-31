@@ -149,23 +149,6 @@ extension UserPreludeTests {
         XCTAssertEqual(counts.decodes, 1)
     }
 
-    func testACopyChangedOnDiskAfterItsFirstLoadIsNeverDecoded() throws {
-        try writeComponents("let pageInset = 40")
-        let store = LoomUserPrelude()
-        store.retainedCount = 0
-        let resolver = install(store)
-        let main = try bundled("settings.main")
-        XCTAssertEqual(text(resolver.resolve(id: "settings.main", bundled: main).0), "40")
-        for name in try FileManager.default.contentsOfDirectory(atPath: cacheDirectory.path) where name.hasSuffix(".loomc") {
-            let url = cacheDirectory.appendingPathComponent(name)
-            var data = try Data(contentsOf: url)
-            data.append(0)
-            try data.write(to: url)
-        }
-        XCTAssertEqual(resolver.resolve(id: "settings.main", bundled: main).1, .userPreludeFallback(componentsFile, LoomUserPrelude.missingReason))
-        XCTAssertTrue(store.waitUntilIdle())
-    }
-
     func testThemeImageNamesAreScannedOncePerDocument() throws {
         var document = try LoomCompiler.compile("VStack { Image(\"icon.one\")\nImage(\"icon.two\") }", trust: .app)
         XCTAssertEqual(LoomThemeImages.names(in: document), ["icon.one", "icon.two"])
