@@ -468,6 +468,9 @@ fn a_swiped_row_is_hit_where_its_own_transform_draws_it() {
         for name in ["row", "leaf"] {
             let hit = hits.iter().find(|hit| hit.instance == view.named(name)).unwrap_or_else(|| panic!("{name} {transform} {offset} {:?}", view.drawn(name)));
             assert!((hit.point.x - 90.).abs() < 1e-9 && (hit.point.y - 30.).abs() < 1e-9, "{name} {transform} {:?}", hit.point);
+            let identity = view.page.session().instances()[view.named(name) as usize].identity;
+            let local = view.page.element_points(identity, &[point]).unwrap().unwrap()[0];
+            assert!((local.x - 90.).abs() < 1e-9 && (local.y - 30.).abs() < 1e-9, "{name} {transform} {local:?}");
         }
     }
 }

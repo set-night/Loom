@@ -1237,6 +1237,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.floats(&[offset])?;
             w.byte(is_held.into())?;
         }
+        [Input::Text("elementPoints"), way, ref points @ ..] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            let points = points.chunks_exact(2).map(|point| Some(loom_runtime::controls::Point { x: number(point[0])?, y: number(point[1])? })).collect::<Option<Vec<_>>>()?;
+            for point in page.element_points(id, &points).ok()?.into_iter().flatten() {
+                w.floats(&[point.x, point.y])?;
+            }
+        }
         [Input::Text("rowWheel"), ref event @ .., scroll, distance] => {
             let slide = super::interaction::slide(scroll, distance)?;
             w.byte(super::swipes::wheel(page, event, slide)?)?;

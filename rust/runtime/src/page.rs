@@ -1272,6 +1272,16 @@ impl<'doc> Page<'doc> {
         self.after_slide(slide, |controls, scene, _| controls.lies_on_row(scene, instance, size, offset, point))
     }
 
+    pub fn element_points(&mut self, identity: InstanceId, points: &[Point]) -> Result<Option<Vec<Point>>> {
+        self.sync_controls()?;
+        let Some(at) = self.session.instances().iter().position(|item| item.identity == identity) else { return Ok(None) };
+        let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
+        view.with_hit_poses(&self.layout, &[], |scene| {
+            let mut walk = crate::controls::hit::HitWalk::default();
+            points.iter().map(|&point| walk.point_inside(&scene.tree, scene.root, at as u32, point)).collect()
+        }).ok_or(Error::PageFault)
+    }
+
     pub fn settling_rows(&self) -> Vec<crate::display::RowSettling> {
         self.layout.settling_rows()
     }

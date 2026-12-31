@@ -407,6 +407,41 @@ mod tests {
     }
 
     #[test]
+    fn a_point_is_told_inside_a_swiped_row_and_beside_it() {
+        let two = PAGE.replace("ZStack(alignment: .topLeading) {", "ZStack(alignment: .topLeading) { VStack(alignment: .leading, spacing: 0) {")
+            .replace(r#".id("row")"#, r#".id("row")
+            Rect().fill(.card).frame(width: 200, height: 62).id("still") }"#);
+        let mut row = Row(Stage::ready(&two));
+        let local = |row: &Row, name: &str, point: [f64; 2]| {
+            let at = row.0.instance(name) as usize;
+            let steps = row.0.page(|live| {
+                let instances = live.page.session().instances();
+                let mut steps = Vec::new();
+                let mut next = Some(at);
+                while let Some(at) = next {
+                    let (node, parent) = (instances[at].node.0, instances[at].parent);
+                    let nth = instances[..at].iter().filter(|item| item.parent == parent && item.node.0 == node).count();
+                    steps.push([node as i64, nth as i64]);
+                    next = parent.map(|parent| parent as usize);
+                }
+                steps
+            });
+            let way: Vec<_> = steps.iter().rev().flat_map(|&[node, nth]| [Int(node), Int(nth), Null]).collect();
+            let answer = query(row.0.id, &[Text("elementPoints"), List(&way), Double(point[0]), Double(point[1])]).unwrap();
+            answer.chunks_exact(8).map(|bytes| f64::from_le_bytes(bytes.try_into().unwrap())).collect::<Vec<_>>()
+        };
+        let resting = local(&row, "row", [50., 20.]);
+        let still = local(&row, "still", [50., 80.]);
+        row.wheel(0., 0., BEGAN, 0);
+        row.wheel(-20., 0., CHANGED, 0);
+        row.wheel(-20., 0., CHANGED, 0);
+        let moved = row.0.page(|live| live.page.swiped_rows()[0].direction * live.page.swiped_rows()[0].motion.body().value);
+        assert!(moved != 0.);
+        assert_eq!(local(&row, "row", [50., 20.]), [resting[0] - moved, resting[1]]);
+        assert_eq!(local(&row, "still", [50., 80.]), still);
+    }
+
+    #[test]
     fn a_click_on_a_button_of_the_open_row_runs_it() {
         let mut row = Row::open();
         row.swipe(-130.);
