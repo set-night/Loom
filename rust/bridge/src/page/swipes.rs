@@ -242,13 +242,12 @@ pub(super) fn step_rows(live: &mut super::LivePage, now: f64) -> Option<()> {
 }
 
 pub(super) fn close_rows(live: &mut super::LivePage, now: f64, animated: bool, drops: bool) -> Option<bool> {
-    let before = live.page.host_swipe_rows().iter().any(|row| row.open || row.tracked);
+    let before = live.page.host_swipe_rows().iter().any(|row| row.open && !row.tracked);
     step(live, now, &[TimedInput { time: now, event: Control::CloseRows { animated, drops } }])?;
     if drops {
         live.page.drop_row_wheel();
     }
-    let after = live.page.host_swipe_rows().iter().any(|row| row.open || row.tracked);
-    Some(before && !after)
+    Some(before)
 }
 
 fn step(live: &mut super::LivePage, now: f64, inputs: &[TimedInput<'_>]) -> Option<()> {
@@ -554,19 +553,30 @@ mod tests {
     #[test]
     fn closing_from_the_host_ends_the_row() {
         let mut row = Row::open();
-        row.swipe(-130.);
-        assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)])).byte(), 1);
-        assert_eq!(row.shown() & 7, 1 | 2);
-        assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(false), Bool(true)])).byte(), 1);
-        assert_eq!(row.shown(), 0);
+        row.0.page(|live| live.page.set_exits(loom_runtime::display::Exits::Hosted));
+        crate::page::motion_tests::hosted(row.0.id);
+        row.wheel(0., 0., BEGAN, 0);
+        row.wheel(-30., 0., CHANGED, 0);
+        for _ in 0..4 {
+            row.wheel(-25., 0., CHANGED, 0);
+        }
+        row.0.time += 0.2;
+        row.wheel(0., 0., ENDED, 0);
+        assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 1);
+        assert_eq!(row.shown() & 4, 0);
+        row.0.time += 1.;
+        row.0.ask(&[Text("stepRows"), Double(row.0.time)]);
+        assert_eq!(row.shown() & 4, 0);
     }
 
     #[test]
     fn closing_rows_reports_false_for_a_closed_or_filling_row() {
         let mut row = Row::open();
-        assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)])).byte(), 0);
+        row.0.page(|live| live.page.set_exits(loom_runtime::display::Exits::Hosted));
+        crate::page::motion_tests::hosted(row.0.id);
+        assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
         row.wheel(0., 0., BEGAN, 0);
         row.wheel(-20., 0., CHANGED, 0);
-        assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)])).byte(), 0);
+        assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
     }
 }
