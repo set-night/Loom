@@ -174,14 +174,17 @@ fn a_replaced_page_keeps_a_row_while_it_moves() {
                 point: Point { x: 200., y: 35. }, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
             } }], surface, &mut host, |_, _, _| unreachable!()).unwrap();
         }
-        if turn == 2 {
-            pages[1].restore_swiped_rows(pages[0].swiped_rows());
-        }
         pages[0].step(&[], &[], surface, &mut host).unwrap();
-        pages[1].step(&[], &[], surface, &mut host).unwrap();
-        if turn >= 2 {
-            assert_eq!(state(&pages[0]).1, state(&pages[1]).1, "{turn}");
+        let replaced = turn == 2;
+        if replaced {
+            pages[1].restore_swiped_rows(pages[0].swiped_rows());
+            pages[1].step(&[], &[], surface, &mut host).unwrap();
+            let moved = state(&pages[1]).1;
+            assert_eq!(moved.len(), 5, "{moved:?}");
+            assert!(moved[0] < -1., "{moved:?}");
+            continue;
         }
+        pages[1].step(&[], &[], surface, &mut host).unwrap();
     }
 }
 

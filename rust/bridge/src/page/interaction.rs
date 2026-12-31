@@ -2154,9 +2154,10 @@ pub(super) mod tests {
         }
 
         fn swipes(id: u64, calls: &mut String) -> Option<Vec<(u64, u32, f64)>> {
-            let answer = query(id, &[Text("swipes")])?;
+            let answer = query(id, &[Text("swipes")]);
+            let answer = answer?;
             let data = [b"LPI1\x06", &answer[..]].concat();
-            packet(&data, |value| {
+            let result = packet(&data, |value| {
                 let List([List(rows), List(_), List(sent)]) = value else { return None };
                 for call in *sent {
                     calls.push(match call {
@@ -2166,12 +2167,13 @@ pub(super) mod tests {
                     });
                 }
                 rows.iter().map(|row| {
-                    let List([Int(identity), Int(node), Bool(_), Bool(_), Bool(_), Double(offset), List(_), Bool(_)]) = row else {
+                    let List([Int(identity), Int(node), Bool(_), Bool(_), Double(offset), List(_), Bool(_)]) = row else {
                         return None;
                     };
                     Some((*identity as u64, (*node).try_into().ok()?, *offset))
                 }).collect()
-            })
+            });
+            result
         }
 
         let hex = RECORDING.lines().next().unwrap();
