@@ -214,6 +214,34 @@ fn a_swiped_row_wears_the_icons_of_its_host() {
 }
 
 #[test]
+fn changed_row_icons_are_requested_once() {
+    use crate::controls::reveal::RowIcon;
+    let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
+    let mut surface = Surface { viewport: Size { width: 400., height: 420. }, now: 1., ..Default::default() };
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let wheel = |dx, phase, time| TimedInput {
+        time,
+        event: Input::Wheel {
+            point: Point { x: 200., y: 35. }, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
+        },
+    };
+    page.step_inputs(&[], &[wheel(-60., Phase::Began, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+    surface.now += 0.016;
+    page.step_inputs(&[], &[wheel(-60., Phase::Changed, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+    assert!(!page.swiped_rows()[0].needs_icons);
+    page.with_session(|s| s.step(&[Event::Set(crate::model::SlotId(2), Argument::Bool(true))])).unwrap();
+    surface.now += 0.016;
+    page.step(&[], &[], surface, &mut host).unwrap();
+    assert!(page.swiped_rows()[0].needs_icons);
+    let icons = page.buttons_without_icons().into_iter().map(|_| None::<RowIcon>).collect();
+    page.give_row_icons(icons, &mut host).unwrap();
+    assert!(!page.swiped_rows()[0].needs_icons);
+    surface.now += 0.016;
+    page.step(&[], &[], surface, &mut host).unwrap();
+    assert!(!page.swiped_rows()[0].needs_icons);
+}
+
+#[test]
 fn the_first_drag_can_commit_when_the_host_supplies_its_icon() {
     use crate::controls::reveal::RowIcon;
     let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));

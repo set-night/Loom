@@ -378,9 +378,12 @@ impl RowFlight {
         self.active
     }
 
+    pub(crate) fn can_close(&self) -> bool {
+        self.active && !self.row.run.motion.filling() && self.row.run.motion.wants_open()
+    }
+
     pub(crate) fn close(&mut self, now: f64, reduces: bool) -> bool {
-        let motion = &self.row.run.motion;
-        let closes = !motion.filling() && motion.wants_open();
+        let closes = self.can_close();
         if closes {
             self.row.close(now, !reduces);
         }
@@ -895,7 +898,7 @@ impl PageLayout {
     pub(crate) fn host_swipe_rows(&self) -> Vec<RowHostState> {
         self.row_flights.iter().map(|row| RowHostState {
             identity: self.identity(row.element),
-            open: row.active && row.row.run.motion.wants_open(),
+            open: row.can_close(),
             tracked: row.row.buttons.tracking,
             offset: row.offset(),
             buttons: Self::row_buttons(row),
@@ -910,6 +913,7 @@ impl PageLayout {
         };
         let mut flight = self.row_flights.swap_remove(at);
         flight.icons_given = true;
+        flight.needs_icons = false;
         let fits = icons.iter().any(Option::is_some) && icons.len() == flight.row.options.len();
         let instance = self.instance(flight.element);
         let snapshot = match instance {

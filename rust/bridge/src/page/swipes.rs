@@ -579,6 +579,7 @@ mod tests {
         for _ in 0..8 {
             row.wheel(-30., 0., CHANGED, 0);
         }
+        row.wheel(0., 0., ENDED, 0);
         assert_eq!(row.shown() & 16, 16);
         assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
     }
