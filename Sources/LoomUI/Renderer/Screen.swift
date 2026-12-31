@@ -363,7 +363,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func pathOpacity(_ e: Element) -> Double? { drawsRustPage ? hostedPage?.shownOpacity(of: e) ?? 0 : nil }
     func indicator(_ e: Element) -> Double { drawsRustPage ? hostedPage?.shownOpacity(of: e, indicator: true) ?? 0 : painter.indicator(e) }
     func rustSide(of toggle: Element, turnedTo side: Bool? = nil) -> Bool? { hostedPage?.side(of: toggle, turnedTo: side) }
-    private var holdsRustSwipe: Bool { drawsRustPage && hostedPage?.holdsSwipes == false && (!painter.swipes.isEmpty || painter.swipes.tracks) }
 
     #endif
 
@@ -497,7 +496,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func leaveRust() {}
     func wakeHostedPage(byWheel: Bool = false) {}
     public func wakeForReading() {}
-    private var holdsRustSwipe: Bool { false }
     private func dropRustSwipe() {}
     @discardableResult func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, keepsFocus: Bool = false) -> Bool {
         guard let event = events.first else { return false }
@@ -1450,7 +1448,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     @discardableResult
     func closeSwipe() -> Bool {
         if painter.swipes.tracks { dropRustSwipe() }
-        if holdsRustSwipe { return hostedPage?.closeRows() == true }
         return painter.swipes.close()
     }
 

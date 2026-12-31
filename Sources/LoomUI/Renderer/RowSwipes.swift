@@ -26,6 +26,7 @@ final class RowSwipe {
     weak var element: Element?
     let id: String
     let icons: [SwipeIcon?]
+    var iconsGiven = false
     var state: LoomRustSwipe
 
     init(_ e: Element, _ row: LoomRustSwipe, icons: [SwipeIcon?]) {
@@ -101,20 +102,18 @@ final class RowSwipes {
     func beginView(_ e: Element, by dx: CGFloat) { view = (e, dx) }
     func move(by dx: CGFloat) { view?.distance += dx }
 
-    @discardableResult
-    func lift(cancelled: Bool = false) -> Bool {
-        let wasHeld = held != nil || view != nil
+    func lift(cancelled: Bool = false) {
         held = nil
-        guard let (e, moved) = view else { return wasHeld }
+        guard let (e, moved) = view else { return }
         view = nil
-        guard !cancelled, let hit = LoomViewSwipe.triggered(e, dx: moved) else { return wasHeld }
+        guard !cancelled, let hit = LoomViewSwipe.triggered(e, dx: moved) else { return }
         perform(hit.action, e, [.int(hit.direction)])
-        return wasHeld
     }
 
     @discardableResult
     func close() -> Bool {
-        lift(cancelled: true) || closeRows?() == true
+        lift(cancelled: true)
+        return closeRows?() == true
     }
 }
 
@@ -129,11 +128,12 @@ extension RowSwipes {
 
     func playIcons() { ([open] + closing).forEach { $0?.playIcons() } }
     func iconValues() -> [Value]? {
-        guard let open, open.state.needsIcons else { return nil }
+        guard let open, !open.iconsGiven else { return nil }
         return open.icons.map { icon in
             icon.map { .list([.string($0.name), .double(Double($0.size.width)), .double(Double($0.size.height)), .double(Double($0.offset)), .bool($0.isFlipped)]) } ?? .null
         }
     }
+    func iconsGiven() { open?.iconsGiven = true }
     func forgetRust() {
         if open?.state.isTracked == true {
             open?.stopIcons()

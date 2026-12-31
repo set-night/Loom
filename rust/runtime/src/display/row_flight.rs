@@ -874,7 +874,6 @@ impl PageLayout {
         }).collect()
     }
 
-    /// The buttons of the open row, the first time they are shown.
     fn row_buttons(row: &RowFlight) -> Vec<RowButton> {
         let icon_side = SwipeMetrics::new(row.layout.size.height, true, 0.8, 14.).icon_side;
         row.row.options.iter().zip(&row.looks).enumerate().map(|(index, (item, look))| RowButton {
@@ -885,6 +884,7 @@ impl PageLayout {
         }).collect()
     }
 
+    /// The buttons of the open row, the first time they are shown.
     pub fn buttons_without_icons(&self) -> Vec<RowButton> {
         let Some(row) = self.row_flights.iter().find(|r| r.active && !r.icons_given) else {
             return Vec::new();
@@ -895,7 +895,7 @@ impl PageLayout {
     pub(crate) fn host_swipe_rows(&self) -> Vec<RowHostState> {
         self.row_flights.iter().map(|row| RowHostState {
             identity: self.identity(row.element),
-            open: row.row.run.motion.wants_open(),
+            open: row.active && row.row.run.motion.wants_open(),
             tracked: row.row.buttons.tracking,
             offset: row.offset(),
             buttons: Self::row_buttons(row),

@@ -437,7 +437,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     private func giveIcons() {
         guard usesSwipes, let session, let icons = swipes.iconValues() else { return }
-        _ = session.accept([.string("rowIcons"), .list(icons)])
+        guard session.accept([.string("rowIcons"), .list(icons)]) != nil else { return }
+        swipes.iconsGiven()
     }
 
     func wake(_ layout: () -> Void) {
@@ -467,6 +468,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func settle(_ next: Surface? = nil, restoring: Bool = false, positions: [Position]? = nil) -> Bool {
         if next == nil { now = (runtime.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
+        if usesSwipes { holdsSwipes = false }
         let saved = restoring ? (runtime.delegate as? Screen)?.carried?.view : nil
         if let (id, old) = pinScroll, let scroll = scrolls.first(where: { $0.identity == id }),
            let element = runtime.projectedElement(instance: id), element.scrollOffset != old, element.scrollOffset != scroll.offset {

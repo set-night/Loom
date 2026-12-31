@@ -576,6 +576,19 @@ mod tests {
         crate::page::motion_tests::hosted(row.0.id);
         assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
         row.wheel(0., 0., BEGAN, 0);
+        for _ in 0..8 {
+            row.wheel(-30., 0., CHANGED, 0);
+        }
+        assert_eq!(row.shown() & 16, 16);
+        assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
+    }
+
+    #[test]
+    fn closing_rows_reports_false_for_a_tracked_row() {
+        let mut row = Row::open();
+        row.0.page(|live| live.page.set_exits(loom_runtime::display::Exits::Hosted));
+        crate::page::motion_tests::hosted(row.0.id);
+        row.wheel(0., 0., BEGAN, 0);
         row.wheel(-20., 0., CHANGED, 0);
         assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
     }
