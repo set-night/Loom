@@ -835,3 +835,19 @@ fn a_frame_that_is_staged_again_keeps_the_pictures_of_growing_emoji() {
     });
     assert_eq!(kept, [[0, 14, 14, 14]; 2]);
 }
+
+#[test]
+fn a_growing_blur_panel_is_staged_once() {
+    let _guard = exclusive();
+    extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
+        STAGED.set(STAGED.get() + 1);
+        let track = LoomPageTrack { time, property: 5, first: 0, end: 1, views: 1, tracks: 1,
+            width: 120., height: 90., shape_width: 120., shape_height: 90., ..Default::default() };
+        if navigation::test_track(track, 1., 1.2, 1.) { navigation::mark(1); }
+        show(&Part::Frost([0., 0., 120., 90.], 0., 1.), time);
+    }
+    let mut stand = stand_for(draw, 1.);
+    let staged = STAGED.get();
+    stand.change(&[]);
+    assert_eq!(STAGED.get() - staged, 1);
+}

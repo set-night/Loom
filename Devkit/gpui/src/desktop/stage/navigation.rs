@@ -502,7 +502,8 @@ impl Scene {
                     let mut depth = 0;
                     for (at, item) in (first..end).zip(items) {
                         depth = cycle::depth_after(std::slice::from_ref(item), depth);
-                        if depth == 0 && matches!(item.shape, Shape::Backdrop(_) | Shape::Glass(_)) {
+                        if depth == 0 && matches!(item.shape, Shape::Backdrop(_) | Shape::Glass(_))
+                            && !draft.tracks.iter().enumerate().any(|(index, track)| track.spec.property >= 5 && tracks & (1 << index) != 0) {
                             if first < at { spans.push(Span { items: first..at, tracks, ..Default::default() }); }
                             spans.push(Span { items: at..at+1, tracks, ..Default::default() });
                             first = at + 1;
@@ -583,14 +584,14 @@ impl Scene {
                 continue;
             }
             let item = &self.items()[span.items.start];
-            if matches!(item.shape, Shape::Backdrop(_) | Shape::Glass(_)) && plan.tracks.iter().enumerate()
-                .any(|(i,t)| t.spec.property >= 5 && span.tracks & (1 << i) != 0) { return false; }
+            let transformed_effect = matches!(item.shape, Shape::Backdrop(_) | Shape::Glass(_)) && plan.tracks.iter().enumerate()
+                .any(|(i,t)| t.spec.property >= 5 && span.tracks & (1 << i) != 0);
             match &item.shape {
-                Shape::Backdrop(blur) if span.items.len() == 1 => {
+                Shape::Backdrop(blur) if span.items.len() == 1 && !transformed_effect => {
                     layers.push(Layer::Blur(item.clip, blur.clone()));
                     continue;
                 }
-                Shape::Glass(glass) if span.items.len() == 1 => {
+                Shape::Glass(glass) if span.items.len() == 1 && !transformed_effect => {
                     if plan.tracks.iter().enumerate().any(|(i,t)| t.spec.property >= 3 && span.tracks & (1 << i) != 0) { return false; }
                     if plan.tracks.iter().enumerate().any(|(i,t)| t.spec.property == 2 && span.tracks & (1 << i) != 0)
                         && !super::replay::fade_glass(&mut glass.clone(), 0.5) { return false; }
